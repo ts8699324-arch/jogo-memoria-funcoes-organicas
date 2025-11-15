@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Jogo da Memória — Funções Orgânicas (Claro)</title>
+  <style>
+    :root{
+      --bg: #f7fafc; --card:#ffffff; --accent:#0ea5a4; --muted:#475569; --glass: rgba(2,6,23,0.04);
+      --shadow: 0 8px 24px rgba(14,165,164,0.08);
+    }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial;background:linear-gradient(180deg,#fbfdff,#eef9f9);color:#05201a;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+    .wrap{width:100%;max-width:1100px}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+    h1{font-size:20px;margin:0}
+    .controls{display:flex;gap:8px;align-items:center}
+    button{background:var(--card);border:1px solid rgba(2,6,23,0.06);color:inherit;padding:8px 12px;border-radius:12px;cursor:pointer;font-weight:700;box-shadow:var(--shadow)}
+    button.primary{background:linear-gradient(90deg,var(--accent),#7dd3fc);color:#012;box-shadow:0 8px 24px rgba(14,165,164,0.12)}
+    .meta{display:flex;gap:12px;align-items:center;color:var(--muted);font-size:14px}
+
+    main{background:transparent;padding:14px;border-radius:14px}
+    .board{display:grid;gap:14px;margin-top:14px}
+
+    .card{position:relative;perspective:1000px;height:140px;border-radius:14px}
+    .inner{position:absolute;inset:0;border-radius:14px;transform-style:preserve-3d;transition:transform .5s cubic-bezier(.2,.9,.3,1)}
+    .card.flip .inner{transform:rotateY(180deg)}
+    .face{position:absolute;inset:0;backface-visibility:hidden;border-radius:14px;display:flex;align-items:center;justify-content:center;padding:12px;text-align:center}
+    .front{background:linear-gradient(180deg,#ffffff,#f0fdfa);border:1px solid rgba(2,6,23,0.04);}
+    .back{transform:rotateY(180deg);background:linear-gradient(180deg,#0ea5a4,#7dd3fc);color:#012;border:1px solid rgba(2,6,23,0.04)}
+
+    .label{font-weight:800;font-size:15px}
+    .sub{font-size:13px;color:var(--muted);margin-top:6px}
+    .icon{width:48px;height:48px;margin-bottom:8px}
+
+    .matched .inner{box-shadow:0 12px 30px rgba(14,165,164,0.12);transform:scale(1.02)}
+
+    .footer{display:flex;justify-content:space-between;align-items:center;margin-top:14px;color:var(--muted);font-size:14px}
+
+    @media (max-width:900px){ .card{height:120px} }
+    @media (max-width:540px){ .card{height:100px} .label{font-size:13px} }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Jogo da Memória — Funções Orgânicas</h1>
+      <div class="controls">
+        <div class="meta">
+          <span id="moves">Movimentos: 0</span>
+          <span id="timer">Tempo: 00:00</span>
+        </div>
+        <button id="showAll">Mostrar todas</button>
+        <button id="downloadZip">Baixar ZIP</button>
+        <button id="restart" class="primary">Reiniciar</button>
+      </div>
+    </header>
+
+    <main>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+        <div style="color:var(--muted);font-size:14px">Combine <strong>função</strong> ↔ <strong>exemplo/estrutura (imagem 2D)</strong>. Layout com ícones para facilitar a identificação.</div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <label for="level" style="color:var(--muted);font-size:14px;margin-right:8px">Nível:</label>
+          <select id="level">
+            <option value="easy">Fácil (3x4 — 6 pares)</option>
+            <option value="normal" selected>Normal (4x4 — 8 pares)</option>
+            <option value="hard">Difícil (6x4 — 12 pares)</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="board" class="board" aria-live="polite"></div>
+
+      <div class="footer">
+        <div style="max-width:65%">Dica: use <strong>Mostrar todas</strong> para estudar; os sons ajudam a reforçar acertos/erros. Pressione <strong>R</strong> para reiniciar.</div>
+        <div style="text-align:right"><small style="color:var(--muted)">Criado para estudo — química orgânica básica</small></div>
+      </div>
+    </main>
+  </div>
+
+  <template id="card-template">
+    <div class="card" role="button" tabindex="0">
+      <div class="inner">
+        <div class="face front">
+          <div>
+            <div class="icon" aria-hidden></div>
+            <div class="label"></div>
+            <div class="sub"></div>
+          </div>
+        </div>
+        <div class="face back">
+          <div class="svgwrap" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center"></div>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <script>
+    /* ---------- Dados (pares com SVGs 2D inline como data-URIs) ---------- */
+    const MASTER_PAIRS = [
+      {func: 'Álcool', exemploText: 'Etanol — CH3CH2OH', svg: makeMolSVG('CH3-CH2-OH')},
+      {func: 'Aldeído', exemploText: 'Etanal — CH3-CHO', svg: makeMolSVG('CH3-CHO')},
+      {func: 'Cetona', exemploText: 'Propanona — CH3-CO-CH3', svg: makeMolSVG('CH3-CO-CH3')},
+      {func: 'Ácido carboxílico', exemploText: 'Ácido acético — CH3-COOH', svg: makeMolSVG('CH3-COOH')},
+      {func: 'Éster', exemploText: 'Acetato de etila — CH3-COO-CH2-CH3', svg: makeMolSVG('CH3-COO-CH2-CH3')},
+      {func: 'Amina', exemploText: 'Metilamina — CH3-NH2', svg: makeMolSVG('CH3-NH2')},
+      {func: 'Amida', exemploText: 'Etanamida — CH3-CONH2', svg: makeMolSVG('CH3-CONH2')},
+      {func: 'Éter', exemploText: 'Dimetil éter — CH3-O-CH3', svg: makeMolSVG('CH3-O-CH3')},
+      {func: 'Haleto orgânico', exemploText: 'Clorometano — CH3-Cl', svg: makeMolSVG('CH3-Cl')},
+      {func: 'Nitrila', exemploText: 'Acetonitrila — CH3-CN', svg: makeMolSVG('CH3-CN')},
+      {func: 'Fenol', exemploText: 'Fenol — C6H5-OH', svg: makeMolSVG('C6H5-OH')},
+      {func: 'Tiól', exemploText: 'Etanotiol — CH3CH2-SH', svg: makeMolSVG('CH3CH2-SH')}
+    ];
+
+    function makeMolSVG(formula){
+      const svg = `data:image/svg+xml;utf8,${encodeURIComponent(`
+        <svg xmlns='http://www.w3.org/2000/svg' width='240' height='120' viewBox='0 0 240 120'>
+          <rect width='100%' height='100%' rx='10' fill='white' stroke='%23020b0b' opacity='0.02'/>
+          <g font-family='Arial' font-size='14' fill='%23003435'>
+            <text x='50%' y='45' text-anchor='middle' font-weight='700'>${formula}</text>
+            <text x='50%' y='75' text-anchor='middle' font-size='12' fill='%230f5666'>Estrutura (simpl.)</text>
+          </g>
+          <g stroke='%2300383a' stroke-width='2' fill='none' transform='translate(14,10)'>
+            <line x1='0' y1='60' x2='40' y2='60' stroke-linecap='round'/>
+            <circle cx='40' cy='60' r='6' fill='%23e6f7f6' stroke='%2300383a'/>
+            <line x1='46' y1='60' x2='90' y2='60' stroke-linecap='round'/>
+            <circle cx='90' cy='60' r='6' fill='%23e6f7f6' stroke='%2300383a'/>
+            <line x1='96' y1='60' x2='140' y2='60' stroke-linecap='round'/>
+            <circle cx='140' cy='60' r='6' fill='%23e6f7f6' stroke='%2300383a'/>
+          </g>
+        </svg>
+      `)}`;
+      return svg;
+    }
+
+    /* ---------- Estado do jogo ---------- */
+    let deck = [];
+    let firstCard = null;
+    let lock = false;
+    let moves = 0;
+    let matched = 0;
+    let timerInterval = null;
+    let seconds = 0;
+    let audioCtx = null;
+
+    const board = document.getElementById('board');
+    const movesEl = document.getElementById('moves');
+    const timerEl = document.getElementById('timer');
+    const restartBtn = document.getElementById('restart');
+    const showAllBtn = document.getElementById('showAll');
+    const levelSel = document.getElementById('level');
+    const downloadZipBtn = document.getElementById('downloadZip');
+
+    function initAudio(){ if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)(); }
+
+    function playTone(freq, duration=0.12, type='sine', gain=0.12){
+      try{
+        initAudio();
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = type; o.frequency.value = freq;
+        g.gain.value = gain;
+        o.connect(g); g.connect(audioCtx.destination);
+        o.start();
+        o.stop(audioCtx.currentTime + duration);
+      }catch(e){ /* autoplay restrictions — user interaction needed */ }
+    }
+
+    function playFlip(){ playTone(880,0.06,'sine',0.06); }
+    function playMatch(){ playTone(660,0.09,'sine',0.12); setTimeout(()=>playTone(880,0.08,'sine',0.08),80); }
+    function playMiss(){ playTone(220,0.18,'sawtooth',0.12); }
+    function playVictory(){ let seq=[880,988,1108,1320]; let t=0; seq.forEach((f,i)=>setTimeout(()=>playTone(f,0.12,'sine',0.14), i*160)); }
+
+    function formatTime(s){ const m=Math.floor(s/60).toString().padStart(2,'0'); const ss=(s%60).toString().padStart(2,'0'); return `${m}:${ss}`; }
+    function startTimer(){ clearInterval(timerInterval); seconds=0; timerEl.textContent='Tempo: 00:00'; timerInterval = setInterval(()=>{ seconds++; timerEl.textContent='Tempo: '+formatTime(seconds); },1000); }
+    function stopTimer(){ clearInterval(timerInterval); timerInterval=null; }
+
+    function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+
+    function buildDeck(pairCount){
+      const choices = shuffle([...MASTER_PAIRS]).slice(0,pairCount);
+      const cards = [];
+      let id=0;
+      choices.forEach(p => {
+        cards.push({id:id++, kind:'func', key:p.func, label:p.func, sub:'— função', icon:makeIconSVG(p.func)});
+        cards.push({id:id++, kind:'ex', key:p.func, label:p.exemploText, sub:'— exemplo', svg:p.svg});
+      });
+      return shuffle(cards);
+    }
+
+    function makeIconSVG(text){
+      const abbr = text.split(' ')[0].slice(0,3).toUpperCase();
+      const svg = `data:image/svg+xml;utf8,${encodeURIComponent(`
+        <svg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'>
+          <rect width='100%' height='100%' rx='12' fill='%23f0fdfa' />
+          <g transform='translate(8,6)'>
+            <path d='M10 4 L26 4 L26 10 L20 16 L20 44 L16 48 L6 48 L6 16 L0 10 L0 4 Z' fill='%2300a39a' opacity='0.12' />
+            <circle cx='18' cy='30' r='8' fill='%2300a39a' opacity='0.14'/>
+            <text x='32' y='44' font-family='Arial' font-size='12' text-anchor='middle' fill='%23003435' font-weight='700'>${abbr}</text>
+          </g>
+        </svg>
+      `)}`;
+      return svg;
+    }
+
+    function renderBoard(){
+      board.innerHTML='';
+      const cols = getColsForLevel();
+      board.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+      const template = document.getElementById('card-template');
+      deck.forEach(cardData=>{
+        const node = template.content.firstElementChild.cloneNode(true);
+        const inner = node.querySelector('.inner');
+        const front = node.querySelector('.front');
+        const back = node.querySelector('.back');
+        const iconWrap = front.querySelector('.icon');
+        const label = front.querySelector('.label');
+        const sub = front.querySelector('.sub');
+        label.textContent = cardData.label;
+        sub.textContent = cardData.sub;
+        iconWrap.innerHTML = `<img src='${cardData.icon || ''}' alt='' style='width:48px;height:48px;border-radius:8px'/>`;
+        const svgwrap = back.querySelector('.svgwrap');
+        svgwrap.innerHTML = cardData.svg ? `<img src='${cardData.svg}' alt='estrutura' style='max-width:100%;max-height:100%;border-radius:10px'/>` : `<div style='font-weight:700'>${cardData.label}</div>`;
+        node.dataset.key = cardData.key;
+        node.dataset.id = cardData.id;
+
+        node.addEventListener('click', ()=>onCardClick(node));
+        node.addEventListener('keydown', (e)=>{ if(e.key==='Enter'||e.key===' ') { e.preventDefault(); onCardClick(node);} });
+        board.appendChild(node);
+      });
+    }
+
+    function onCardClick(node){
+      if(lock) return;
+      if(node.classList.contains('matched') || node.classList.contains('flip')) return;
+      playFlip();
+      if(moves===0 && matched===0 && !timerInterval) startTimer();
+      node.classList.add('flip');
+      if(!firstCard){ firstCard = node; return; }
+      moves++; movesEl.textContent = 'Movimentos: '+moves;
+      const aKey = firstCard.dataset.key; const bKey = node.dataset.key;
+      if(aKey === bKey && firstCard.dataset.id !== node.dataset.id){
+        firstCard.classList.add('matched'); node.classList.add('matched'); matched += 2; firstCard = null; playMatch();
+        if(matched === deck.length){ stopTimer(); setTimeout(()=>{ playVictory(); setTimeout(()=>alert(`Parabéns! Você terminou em ${formatTime(seconds)} com ${moves} movimentos.`),200); },300); }
+      } else {
+        playMiss(); lock = true; setTimeout(()=>{ firstCard.classList.remove('flip'); node.classList.remove('flip'); firstCard = null; lock = false; },800);
+      }
+    }
+
+    function getColsForLevel(){ const lvl = levelSel.value; if(lvl==='easy') return 3; if(lvl==='normal') return 4; if(lvl==='hard') return 6; return 4; }
+
+    function newGame(){ stopTimer(); moves=0; matched=0; firstCard=null; lock=false; movesEl.textContent='Movimentos: 0'; timerEl.textContent='Tempo: 00:00';
+      const lvl = levelSel.value; const pairs = (lvl==='easy')?6: (lvl==='normal')?8:12;
+      deck = buildDeck(pairs); renderBoard();
+    }
+
+    restartBtn.addEventListener('click', ()=> newGame());
+    levelSel.addEventListener('change', ()=> newGame());
+    showAllBtn.addEventListener('click', ()=>{ const cards = board.querySelectorAll('.card'); cards.forEach(c=>c.classList.add('flip')); setTimeout(()=>{ cards.forEach(c=>{ if(!c.classList.contains('matched')) c.classList.remove('flip'); }); },3500); });
+
+    document.addEventListener('keydown', (e)=>{ if(e.key.toLowerCase()==='r') newGame(); });
+
+    downloadZipBtn.addEventListener('click', async ()=>{
+      const htmlContent = generateHTMLFile();
+      const blob = new Blob([htmlContent], {type:'text/html;charset=utf-8'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = 'Jogo-Memoria-Funcoes-Organicas.html'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+      alert('O arquivo HTML foi gerado para download. Se quiser que eu gere um ZIP contendo arquivos separados, peça para eu criar o ZIP.\\n(Nota: o HTML já contém as imagens 2D em data-URI)');
+    });
+
+    function generateHTMLFile(){
+      const doctype = '<!doctype html>';
+      const head = document.querySelector('head').innerHTML;
+      const body = document.querySelector('body').innerHTML;
+      return `${doctype}\n<html lang=\"pt-BR\">\n<head>${head}</head>\n<body>${body}</body>\n</html>`;
+    }
+
+    newGame();
+  </script>
+</body>
+</html>
